@@ -1,0 +1,116 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-4222
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.receptioncontactpractice.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-4222")
+  (:iri-base "https://itonami.cloud/ns/reception-contact-practice#")
+
+  (class :reception-contact-practice/VisitorRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:reception-contact-practice/DomainGovernedArtifact])
+    (:primary-key :reception-contact-practice/entityId)
+    (:required [:reception-contact-practice/entityId :reception-contact-practice/visitorName :reception-contact-practice/checkInTimestamp :reception-contact-practice/badgeIssued :reception-contact-practice/visitPurpose])
+    (:invariant "For every AuditLedgerEntry where governorDecision is 'pending-signoff', the associated ReceptionGovernor must have signOffRequired = true an")
+    (:meaning "Enforces that no high-risk or safety-critical action proceeds without human sign-off from the Reception Governor."))
+
+  (class :reception-contact-practice/CallSession
+    (:extends [:kotoba/Resource])
+    (:implements [:reception-contact-practice/DomainGovernedArtifact])
+    (:primary-key :reception-contact-practice/entityId)
+    (:required [:reception-contact-practice/entityId :reception-contact-practice/callerNumber :reception-contact-practice/ringTimestamp :reception-contact-practice/dispositionCode :reception-contact-practice/queueDurationSeconds])
+    (:invariant "For every VisitorRecord linked to a BadgeIssuance where badgeValidHours has elapsed and retrieved = true, the visitorName and visitPurpose f")
+    (:meaning "Ensures visitor personal data is retained only for the duration of the visit and is purged after badge expiry."))
+
+  (class :reception-contact-practice/ReceptionGovernor
+    (:extends [:kotoba/Resource])
+    (:implements [:reception-contact-practice/DomainGovernedArtifact])
+    (:primary-key :reception-contact-practice/entityId)
+    (:required [:reception-contact-practice/entityId :reception-contact-practice/governorLevel :reception-contact-practice/signOffRequired :reception-contact-practice/lastPolicyUpdate :reception-contact-practice/active])
+    (:invariant "For every KioskRobot where operationalStatus is 'online', the lastCalibration timestamp must be within 72 hours of the current time.")
+    (:meaning "Guarantees the kiosk robot operates only with a recent calibration, preventing misrouted calls or failed badge printing."))
+
+  (class :reception-contact-practice/KioskRobot
+    (:extends [:kotoba/Resource])
+    (:implements [:reception-contact-practice/DomainGovernedArtifact])
+    (:primary-key :reception-contact-practice/entityId)
+    (:required [:reception-contact-practice/entityId :reception-contact-practice/robotSerial :reception-contact-practice/lastCalibration :reception-contact-practice/operationalStatus :reception-contact-practice/batteryLevelPercent])
+    (:invariant "For every CallSession, the dispositionCode field must be non-empty and match one of the valid terminal codes: 'answered', 'transferred', 'ab")
+    (:meaning "Ensures every call session reaches a terminal disposition before the session is closed."))
+
+  (class :reception-contact-practice/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:reception-contact-practice/DomainGovernedArtifact])
+    (:primary-key :reception-contact-practice/entityId)
+    (:required [:reception-contact-practice/entityId :reception-contact-practice/actionType :reception-contact-practice/proposedBy :reception-contact-practice/governorDecision :reception-contact-practice/ledgerTimestamp])
+    (:invariant "For every AuditLedgerEntry, the ledgerTimestamp must be immutable and no update action may modify any field after the entry is written.")
+    (:meaning "Prevents modification or deletion of audit ledger entries once recorded, ensuring traceability of all governance-gated actions."))
+
+  (class :reception-contact-practice/BadgeIssuance
+    (:extends [:kotoba/Resource])
+    (:implements [:reception-contact-practice/DomainGovernedArtifact])
+    (:primary-key :reception-contact-practice/entityId)
+    (:required [:reception-contact-practice/entityId :reception-contact-practice/badgeCode :reception-contact-practice/issuanceTimestamp :reception-contact-practice/badgeValidHours :reception-contact-practice/retrieved])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A record of a physical badge issued to a visitor by the kiosk robot, linking the badge to the visitor and the issuing event."))
+
+  (relation :reception-contact-practice/visitorCheckedInByRobot
+    (:from :reception-contact-practice/KioskRobot)
+    (:to :reception-contact-practice/VisitorRecord)
+    (:foreign-key :reception-contact-practice/entityId))
+
+  (relation :reception-contact-practice/callRoutedUnderGovernor
+    (:from :reception-contact-practice/CallSession)
+    (:to :reception-contact-practice/ReceptionGovernor)
+    (:foreign-key :reception-contact-practice/entityId))
+
+  (relation :reception-contact-practice/badgeIssuedForVisitor
+    (:from :reception-contact-practice/VisitorRecord)
+    (:to :reception-contact-practice/BadgeIssuance)
+    (:foreign-key :reception-contact-practice/entityId))
+
+  (relation :reception-contact-practice/governorDecisionLogged
+    (:from :reception-contact-practice/ReceptionGovernor)
+    (:to :reception-contact-practice/AuditLedgerEntry)
+    (:foreign-key :reception-contact-practice/entityId))
+
+  (relation :reception-contact-practice/robotProposedAction
+    (:from :reception-contact-practice/KioskRobot)
+    (:to :reception-contact-practice/AuditLedgerEntry)
+    (:foreign-key :reception-contact-practice/entityId))
+
+  (action :reception-contact-practice/check-in-visitor
+    (:target :reception-contact-practice/VisitorRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Records a new visitor check-in event at the kiosk, creating a visitor record with timestamp and purpose."))
+
+  (action :reception-contact-practice/issue-visitor-badge
+    (:target :reception-contact-practice/BadgeIssuance)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Triggers badge issuance for a checked-in visitor, requiring governor approval if the visit is safety-critical."))
+
+  (action :reception-contact-practice/route-inbound-call
+    (:target :reception-contact-practice/CallSession)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Routes an incoming call through the contact-centre queue, assigning a disposition and recording queue duration."))
+
+  (action :reception-contact-practice/approve-governor-signoff
+    (:target :reception-contact-practice/ReceptionGovernor)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "A human operator approves a pending high-risk or safety-critical action proposed by the kiosk robot."))
+
+  (action :reception-contact-practice/log-audit-entry
+    (:target :reception-contact-practice/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Appends an immutable entry to the audit ledger recording a governance-gated action and its outcome."))
+
+)
